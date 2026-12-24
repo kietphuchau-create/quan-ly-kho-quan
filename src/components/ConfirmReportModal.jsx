@@ -1,7 +1,7 @@
 import { ArrowDown, ArrowDownToLine, ArrowUp, ArrowUpFromLine, Check, ClipboardCheck, Minus } from 'lucide-react'
 import { formatFullDate } from '../utils/formatters'
 
-export default function ConfirmReportModal({ report, onConfirm, onCancel }) {
+export default function ConfirmReportModal({ report, onChangeDate, onConfirm, onCancel }) {
   if (!report) return null
 
   const hasChanges = report.movements && report.movements.length > 0
@@ -32,18 +32,29 @@ export default function ConfirmReportModal({ report, onConfirm, onCancel }) {
 
         {/* Phiếu xem trước — đúng mẫu ở trang Lịch sử */}
         <article className="rounded-2xl border border-[#1a2e22]/10 bg-white p-4 shadow-md">
-          <div className="flex items-center gap-2.5">
-            <div className="rounded-xl bg-[#1a2e22]/8 p-2 text-[#1a2e22]">
-              <ArrowUpFromLine className="h-4 w-4" />
+          <div className="flex items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5">
+              <div className="rounded-xl bg-[#1a2e22]/8 p-2 text-[#1a2e22]">
+                <ArrowUpFromLine className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-[#1a2e22]">
+                  {formatFullDate(report.date)}
+                </p>
+                <p className="text-xs text-[#1a2e22]/60">
+                  Kiểm tồn kho
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-sm font-bold text-[#1a2e22]">
-                {formatFullDate(report.date)}
-              </p>
-              <p className="text-xs text-[#1a2e22]/60">
-                Kiểm tồn kho
-              </p>
-            </div>
+            {onChangeDate && (
+              <input
+                type="date"
+                value={report.date}
+                onChange={(e) => onChangeDate(e.target.value)}
+                aria-label="Chọn ngày báo cáo"
+                className="rounded-xl border border-[#1a2e22]/15 bg-[#f9f6ee]/70 px-2.5 py-1 text-xs font-semibold text-[#1a2e22] focus:border-[#1a2e22] focus:outline-none"
+              />
+            )}
           </div>
 
           {hasChanges && (

@@ -216,7 +216,10 @@ export default function App() {
   }
 
   const handleResetData = () => {
-    if (!window.confirm('Khôi phục toàn bộ về dữ liệu mẫu ban đầu (3 báo cáo từ Zalo)?')) return
+    const answer = window.prompt(
+      'CẢNH BÁO: Thao tác này sẽ xóa toàn bộ lịch sử thật trên cả web lẫn cloud và đưa về dữ liệu mẫu ban đầu.\n\nNhập RESET để xác nhận:',
+    )
+    if (answer !== 'RESET') return
     const restored = resetAllData()
     setState(restored)
     showToast('Đã khôi phục dữ liệu mẫu.')
@@ -321,6 +324,17 @@ export default function App() {
       {pendingCommit && (
         <ConfirmReportModal
           report={pendingCommit.snapshotReport}
+          onChangeDate={(nextDate) => {
+            if (!nextDate) return
+            setPendingCommit((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    snapshotReport: { ...prev.snapshotReport, date: nextDate },
+                  }
+                : prev,
+            )
+          }}
           onConfirm={handleConfirmPendingCommit}
           onCancel={() => setPendingCommit(null)}
         />
