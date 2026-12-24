@@ -1,3 +1,5 @@
+import { doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore'
+import { db, isFirebaseConfigured } from '../config/firebase'
 import { DEFAULT_ITEMS, DEFAULT_REPORTS, DEFAULT_SETTINGS } from '../data/seedData'
 
 const STORAGE_KEYS = {
@@ -6,7 +8,7 @@ const STORAGE_KEYS = {
   settings: 'qlkq_settings_v3',
 }
 
-const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
+const FIRESTORE_DOC_PATH = ['inventory', 'main']
 
 function readJSON(key, fallback) {
   try {
@@ -26,9 +28,7 @@ function writeJSON(key, value) {
   }
 }
 
-export function isApiConfigured() {
-  return Boolean(API_URL)
-}
+export { isFirebaseConfigured }
 
 export function loadInventoryState() {
   const items = readJSON(STORAGE_KEYS.items, null)
@@ -65,58 +65,90 @@ export function resetAllData() {
   }
 }
 
-async function apiRequest(path, options = {}) {
-  const res = await fetch(`${API_URL}${path}`, {
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-    ...options,
+function getMainDocRef() {
+  return doc(db, FIRESTORE_DOC_PATH[0], FIRESTORE_DOC_PATH[1])
+}
+
+/**
+ * Lắng nghe dữ liệu real-time từ Firestore (inventory/main).
+ * Nếu document chưa tồn tại, tự động khởi tạo từ dữ liệu mẫu ban đầu.
+ */
+export function subscribeInventoryRemote(onData, onError) {
+  if (!isFirebaseConfigured || !db) return () => {}
+
+  const ref = getMainDocRef()
+  let initialized = false
+
+  const unsubscribe = onSnapshot(
+    ref,
+    async (snap) => {
+      if (!snap.exists()) {
+        if (!initialized) {
+          initialized = true
+          try {
+            await setDoc(ref, {
+              items: DEFAULT_ITEMS,
+              reports: DEFAULT_REPORTS,
+              settings: DEFAULT_SETTINGS,
+              updatedAt: new Date().toISOString(),
+            })
+          } catch (err) {
+            onError?.(err)
+          }
+        }
+        return
+      }
+
+      const data = snap.data() || {}
+      const next = {
+        items:
+          Array.isArray(data.items) && data.items.length > 0 ? data.items : DEFAULT_ITEMS,
+        reports: Array.isArray(data.reports) ? data.reports : DEFAULT_REPORTS,
+        settings: data.settings ? { ...DEFAULT_SETTINGS, ...data.settings } : DEFAULT_SETTINGS,
+      }
+      saveItems(next.items)
+      saveReports(next.reports)
+      saveSettings(next.settings)
+      onData(next)
+    },
+    (err) => {
+      console.error('Lỗi Firestore onSnapshot:', err)
+      onError?.(err)
+    },
+  )
+
+  return unsubscribe
+}
+
+export async function pushStateRemote(partialState) {
+  if (!isFirebaseConfigured || !db) return
+  const ref = getMainDocRef()
+  await setDoc(
+    ref,
+    {
+      ...partialState,
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  )
+}
+
+export async function resetStateRemote() {
+  if (!isFirebaseConfigured || !db) return
+  const ref = getMainDocRef()
+  await setDoc(ref, {
+    items: DEFAULT_ITEMS,
+    reports: DEFAULT_REPORTS,
+    settings: DEFAULT_SETTINGS,
+    updatedAt: new Date().toISOString(),
   })
-  if (!res.ok) {
-    throw new Error(`API ${res.status}: ${path}`)
+}
+
+export async function ensureFirestoreSeeded() {
+  if (!isFirebaseConfigured || !db) return
+  const ref = getMainDocRef()
+  const snap = await getDoc(ref)
+  if (!snap.exists()) {
+    await resetStateRemote()
   }
-  return res.json()
-}
-
-export async function fetchRemoteState() {
-  if (!API_URL) return null
-  const data = await apiRequest('/api/state')
-  if (Array.isArray(data.items) && data.items.length > 0) saveItems(data.items)
-  if (Array.isArray(data.reports)) saveReports(data.reports)
-  if (data.settings) saveSettings(data.settings)
-  return data
-}
-
-export async function syncItemsRemote(items) {
-  if (!API_URL) return
-  await apiRequest('/api/items', {
-    method: 'PUT',
-    body: JSON.stringify({ items }),
-  })
-}
-
-export async function syncReportCreateRemote(report, items) {
-  if (!API_URL) return
-  await apiRequest('/api/reports', {
-    method: 'POST',
-    body: JSON.stringify({ report, items }),
-  })
-}
-
-export async function syncReportDeleteRemote(reportId) {
-  if (!API_URL) return
-  await apiRequest(`/api/reports/${encodeURIComponent(reportId)}`, {
-    method: 'DELETE',
-  })
-}
-
-export async function syncSettingsRemote(settings) {
-  if (!API_URL) return
-  await apiRequest('/api/settings', {
-    method: 'PUT',
-    body: JSON.stringify({ settings }),
-  })
-}
-
-export async function syncResetRemote() {
-  if (!API_URL) return null
-  return apiRequest('/api/reset', { method: 'POST' })
 }

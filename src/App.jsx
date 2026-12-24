@@ -6,18 +6,15 @@ import SettingsTab from './components/SettingsTab'
 import ItemDetailModal from './components/ItemDetailModal'
 import ConfirmReportModal from './components/ConfirmReportModal'
 import {
-  fetchRemoteState,
-  isApiConfigured,
+  isFirebaseConfigured,
   loadInventoryState,
+  pushStateRemote,
   resetAllData,
+  resetStateRemote,
   saveItems,
   saveReports,
   saveSettings,
-  syncItemsRemote,
-  syncReportCreateRemote,
-  syncReportDeleteRemote,
-  syncResetRemote,
-  syncSettingsRemote,
+  subscribeInventoryRemote,
 } from './services/inventoryService'
 import { buildZaloMessage, getTodayISO, sortItemsByPriority } from './utils/formatters'
 
@@ -45,23 +42,16 @@ export default function App() {
   }, [toast])
 
   useEffect(() => {
-    if (!isApiConfigured()) return
-    let active = true
-    fetchRemoteState()
-      .then((remote) => {
-        if (!active || !remote) return
-        setState((prev) => ({
-          items: Array.isArray(remote.items) && remote.items.length > 0 ? remote.items : prev.items,
-          reports: Array.isArray(remote.reports) ? remote.reports : prev.reports,
-          settings: remote.settings ? { ...prev.settings, ...remote.settings } : prev.settings,
-        }))
-      })
-      .catch((err) => {
-        console.warn('Không kết nối được backend Render, tạm dùng localStorage:', err)
-      })
-    return () => {
-      active = false
-    }
+    if (!isFirebaseConfigured) return
+    const unsubscribe = subscribeInventoryRemote(
+      (remote) => {
+        setState(remote)
+      },
+      (err) => {
+        console.warn('Lỗi đồng bộ Firebase Firestore:', err)
+      },
+    )
+    return () => unsubscribe()
   }, [])
 
   const showToast = (message) => {
@@ -172,9 +162,9 @@ export default function App() {
     setPendingCommit(null)
     setItemModal(null)
     showToast(toastMessage)
-    syncReportCreateRemote(snapshotReport, nextItems).catch((err) => {
-      console.error('Lỗi đồng bộ phiếu lên backend:', err)
-      showToast('Đã lưu trên máy nhưng chưa đồng bộ được server.')
+    pushStateRemote({ items: nextItems, reports: nextReports }).catch((err) => {
+      console.error('Lỗi đồng bộ Firestore:', err)
+      showToast('Đã lưu trên máy nhưng chưa đồng bộ được cloud.')
     })
   }
 
@@ -191,7 +181,9 @@ export default function App() {
     setState((prev) => ({ ...prev, items: nextItems }))
     setItemModal(null)
     showToast(`Đã xóa ${target.name}.`)
-    syncItemsRemote(nextItems).catch((err) => console.error('Lỗi đồng bộ xóa món:', err))
+    pushStateRemote({ items: nextItems }).catch((err) =>
+      console.error('Lỗi đồng bộ xóa món:', err),
+    )
   }
 
   const handleDeleteReport = (reportId) => {
@@ -201,7 +193,7 @@ export default function App() {
       saveReports(nextReports)
       setState((prev) => ({ ...prev, reports: nextReports }))
       showToast('Đã xóa báo cáo.')
-      syncReportDeleteRemote(reportId).catch((err) =>
+      pushStateRemote({ reports: nextReports }).catch((err) =>
         console.error('Lỗi đồng bộ xóa báo cáo:', err),
       )
     })
@@ -210,13 +202,15 @@ export default function App() {
   const handleUpdateItems = (nextItems) => {
     saveItems(nextItems)
     setState((prev) => ({ ...prev, items: nextItems }))
-    syncItemsRemote(nextItems).catch((err) => console.error('Lỗi đồng bộ items:', err))
+    pushStateRemote({ items: nextItems }).catch((err) =>
+      console.error('Lỗi đồng bộ items:', err),
+    )
   }
 
   const handleUpdateSettings = (nextSettings) => {
     saveSettings(nextSettings)
     setState((prev) => ({ ...prev, settings: nextSettings }))
-    syncSettingsRemote(nextSettings).catch((err) =>
+    pushStateRemote({ settings: nextSettings }).catch((err) =>
       console.error('Lỗi đồng bộ settings:', err),
     )
   }
@@ -226,7 +220,7 @@ export default function App() {
     const restored = resetAllData()
     setState(restored)
     showToast('Đã khôi phục dữ liệu mẫu.')
-    syncResetRemote().catch((err) => console.error('Lỗi đồng bộ reset:', err))
+    resetStateRemote().catch((err) => console.error('Lỗi đồng bộ reset:', err))
   }
 
   return (
