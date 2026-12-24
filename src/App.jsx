@@ -6,11 +6,18 @@ import SettingsTab from './components/SettingsTab'
 import ItemDetailModal from './components/ItemDetailModal'
 import ConfirmReportModal from './components/ConfirmReportModal'
 import {
+  fetchRemoteState,
+  isApiConfigured,
   loadInventoryState,
   resetAllData,
   saveItems,
   saveReports,
   saveSettings,
+  syncItemsRemote,
+  syncReportCreateRemote,
+  syncReportDeleteRemote,
+  syncResetRemote,
+  syncSettingsRemote,
 } from './services/inventoryService'
 import { buildZaloMessage, getTodayISO, sortItemsByPriority } from './utils/formatters'
 
@@ -36,6 +43,26 @@ export default function App() {
     const timer = setTimeout(() => setToast(null), 2600)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    if (!isApiConfigured()) return
+    let active = true
+    fetchRemoteState()
+      .then((remote) => {
+        if (!active || !remote) return
+        setState((prev) => ({
+          items: Array.isArray(remote.items) && remote.items.length > 0 ? remote.items : prev.items,
+          reports: Array.isArray(remote.reports) ? remote.reports : prev.reports,
+          settings: remote.settings ? { ...prev.settings, ...remote.settings } : prev.settings,
+        }))
+      })
+      .catch((err) => {
+        console.warn('Không kết nối được backend Render, tạm dùng localStorage:', err)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const showToast = (message) => {
     setToast(message)
@@ -145,6 +172,10 @@ export default function App() {
     setPendingCommit(null)
     setItemModal(null)
     showToast(toastMessage)
+    syncReportCreateRemote(snapshotReport, nextItems).catch((err) => {
+      console.error('Lỗi đồng bộ phiếu lên backend:', err)
+      showToast('Đã lưu trên máy nhưng chưa đồng bộ được server.')
+    })
   }
 
   const handleDeleteItemModal = (itemId) => {
@@ -160,6 +191,7 @@ export default function App() {
     setState((prev) => ({ ...prev, items: nextItems }))
     setItemModal(null)
     showToast(`Đã xóa ${target.name}.`)
+    syncItemsRemote(nextItems).catch((err) => console.error('Lỗi đồng bộ xóa món:', err))
   }
 
   const handleDeleteReport = (reportId) => {
@@ -169,17 +201,24 @@ export default function App() {
       saveReports(nextReports)
       setState((prev) => ({ ...prev, reports: nextReports }))
       showToast('Đã xóa báo cáo.')
+      syncReportDeleteRemote(reportId).catch((err) =>
+        console.error('Lỗi đồng bộ xóa báo cáo:', err),
+      )
     })
   }
 
   const handleUpdateItems = (nextItems) => {
     saveItems(nextItems)
     setState((prev) => ({ ...prev, items: nextItems }))
+    syncItemsRemote(nextItems).catch((err) => console.error('Lỗi đồng bộ items:', err))
   }
 
   const handleUpdateSettings = (nextSettings) => {
     saveSettings(nextSettings)
     setState((prev) => ({ ...prev, settings: nextSettings }))
+    syncSettingsRemote(nextSettings).catch((err) =>
+      console.error('Lỗi đồng bộ settings:', err),
+    )
   }
 
   const handleResetData = () => {
@@ -187,6 +226,7 @@ export default function App() {
     const restored = resetAllData()
     setState(restored)
     showToast('Đã khôi phục dữ liệu mẫu.')
+    syncResetRemote().catch((err) => console.error('Lỗi đồng bộ reset:', err))
   }
 
   return (

@@ -6,6 +6,8 @@ const STORAGE_KEYS = {
   settings: 'qlkq_settings_v3',
 }
 
+const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')
+
 function readJSON(key, fallback) {
   try {
     const raw = localStorage.getItem(key)
@@ -24,14 +26,8 @@ function writeJSON(key, value) {
   }
 }
 
-/**
- * Kiểm tra xem người dùng đã cấu hình Firebase chưa.
- * Khi muốn đồng bộ nhiều điện thoại real-time (tham khảo dự án UDW),
- * chỉ cần cài `firebase`, điền `.env` theo `.env.example`,
- * và nối adapter Firestore vào các hàm load/save bên dưới.
- */
-export function isFirebaseConfigured() {
-  return Boolean(import.meta.env.VITE_FIREBASE_PROJECT_ID)
+export function isApiConfigured() {
+  return Boolean(API_URL)
 }
 
 export function loadInventoryState() {
@@ -67,4 +63,60 @@ export function resetAllData() {
     reports: DEFAULT_REPORTS,
     settings: DEFAULT_SETTINGS,
   }
+}
+
+async function apiRequest(path, options = {}) {
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+    ...options,
+  })
+  if (!res.ok) {
+    throw new Error(`API ${res.status}: ${path}`)
+  }
+  return res.json()
+}
+
+export async function fetchRemoteState() {
+  if (!API_URL) return null
+  const data = await apiRequest('/api/state')
+  if (Array.isArray(data.items) && data.items.length > 0) saveItems(data.items)
+  if (Array.isArray(data.reports)) saveReports(data.reports)
+  if (data.settings) saveSettings(data.settings)
+  return data
+}
+
+export async function syncItemsRemote(items) {
+  if (!API_URL) return
+  await apiRequest('/api/items', {
+    method: 'PUT',
+    body: JSON.stringify({ items }),
+  })
+}
+
+export async function syncReportCreateRemote(report, items) {
+  if (!API_URL) return
+  await apiRequest('/api/reports', {
+    method: 'POST',
+    body: JSON.stringify({ report, items }),
+  })
+}
+
+export async function syncReportDeleteRemote(reportId) {
+  if (!API_URL) return
+  await apiRequest(`/api/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+  })
+}
+
+export async function syncSettingsRemote(settings) {
+  if (!API_URL) return
+  await apiRequest('/api/settings', {
+    method: 'PUT',
+    body: JSON.stringify({ settings }),
+  })
+}
+
+export async function syncResetRemote() {
+  if (!API_URL) return null
+  return apiRequest('/api/reset', { method: 'POST' })
 }
