@@ -213,6 +213,29 @@ export default function App() {
   }
 
   const handleCloseItemModal = () => {
+    const hasPendingDrafts = Object.keys(draftEdits).some((itemId) => {
+      const entry = items.find((i) => i.id === itemId)
+      const d = draftEdits[itemId]
+      if (!entry || !d) return false
+      const dName = (d.name ?? entry.name).trim()
+      const dUnit = (d.unit ?? entry.unit).trim() || 'bịch'
+      const dStock = Math.max(0, parseInt(d.stock, 10) || 0)
+      const dMin = Math.max(0, parseInt(d.minStock, 10) || 0)
+      return (
+        dName !== entry.name ||
+        dUnit !== entry.unit ||
+        dStock !== entry.stock ||
+        dMin !== entry.minStock
+      )
+    })
+
+    if (
+      hasPendingDrafts &&
+      !window.confirm('Bạn có thay đổi chưa lưu. Bạn muốn thoát và bỏ các thay đổi này?')
+    ) {
+      return
+    }
+
     setItemModal(null)
     setDraftEdits({})
   }
@@ -297,7 +320,10 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f9f6ee] pb-24">
+    <div className="relative min-h-screen bg-[#f9f6ee] pb-24">
+      <div className="pointer-events-none fixed top-2 right-3 z-40 rounded-full bg-white/75 px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#1a2e22]/55 shadow-xs backdrop-blur-xs">
+        v1.1
+      </div>
       {/* Main Content */}
       <main className="mx-auto max-w-xl px-4 py-4">
         {activeTab === 'overview' && (

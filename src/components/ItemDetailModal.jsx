@@ -53,6 +53,7 @@ export default function ItemDetailModal({
   const isCreate = mode === 'create'
   const gestureRef = useRef(null)
   const didSwipeRef = useRef(false)
+  const hadFocusedInputRef = useRef(false)
   const [dragX, setDragX] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
 
@@ -217,6 +218,10 @@ export default function ItemDetailModal({
   }
 
   const startGesture = (x, y) => {
+    const activeEl = document.activeElement
+    hadFocusedInputRef.current = Boolean(
+      activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'),
+    )
     if (!canSwipe) return
     didSwipeRef.current = false
     gestureRef.current = { x, y, lockedHorizontal: false }
@@ -297,6 +302,15 @@ export default function ItemDetailModal({
   const handleBackdropClick = () => {
     if (didSwipeRef.current) {
       didSwipeRef.current = false
+      return
+    }
+    const activeEl = document.activeElement
+    const isInputFocused = Boolean(
+      activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA'),
+    )
+    if (isInputFocused || hadFocusedInputRef.current) {
+      if (isInputFocused) activeEl.blur()
+      hadFocusedInputRef.current = false
       return
     }
     onClose()
