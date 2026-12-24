@@ -29,6 +29,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('overview')
   const [toast, setToast] = useState(null)
   const [itemModal, setItemModal] = useState(null) // { mode: 'view' | 'create', item }
+  const [draftEdits, setDraftEdits] = useState({})
   const [pendingCommit, setPendingCommit] = useState(null) // { nextItems, snapshotReport, toastMessage }
 
   const { items, reports, settings } = state
@@ -148,6 +149,74 @@ export default function App() {
     setPendingCommit({ nextItems, snapshotReport, toastMessage })
   }
 
+  const handleUpdateDraft = (itemId, nextDraft) => {
+    setDraftEdits((prev) => ({ ...prev, [itemId]: nextDraft }))
+  }
+
+  const handleSaveAllDrafts = (changedIds) => {
+    const today = getTodayISO()
+    const movements = []
+
+    const nextItems = items.map((item) => {
+      if (!changedIds.includes(item.id)) return item
+      const d = draftEdits[item.id]
+      if (!d) return item
+      const nextName = (d.name ?? item.name).trim() || item.name
+      const nextUnit = (d.unit ?? item.unit).trim() || 'bịch'
+      const nextStock = Math.max(0, parseInt(d.stock, 10) || 0)
+      const nextMin = Math.max(0, parseInt(d.minStock, 10) || 0)
+
+      if (nextStock !== item.stock) {
+        const diff = nextStock - item.stock
+        movements.push({
+          itemId: item.id,
+          name: nextName,
+          shortName: item.shortName || nextName,
+          qty: Math.abs(diff),
+          signedQty: diff,
+          unit: nextUnit,
+        })
+      }
+
+      return {
+        ...item,
+        name: nextName,
+        shortName: item.shortName || nextName,
+        unit: nextUnit,
+        stock: nextStock,
+        minStock: nextMin,
+      }
+    })
+
+    const orderedNext = sortItemsByPriority(nextItems)
+    const snapshotReport = {
+      id: `rp-${Date.now()}`,
+      date: today,
+      type: 'export_counter',
+      createdAt: new Date().toISOString(),
+      note: '',
+      movements,
+      remaining: orderedNext.map((i) => ({
+        itemId: i.id,
+        name: i.name,
+        qty: i.stock,
+        unit: i.unit,
+      })),
+    }
+
+    const toastMessage =
+      changedIds.length > 1
+        ? `Đã cập nhật ${changedIds.length} món & lưu 1 phiếu vào Lịch sử!`
+        : `Đã cập nhật kho & lưu phiếu vào Lịch sử!`
+
+    setPendingCommit({ nextItems, snapshotReport, toastMessage })
+  }
+
+  const handleCloseItemModal = () => {
+    setItemModal(null)
+    setDraftEdits({})
+  }
+
   const handleConfirmPendingCommit = () => {
     if (!pendingCommit) return
     const { nextItems, snapshotReport, toastMessage } = pendingCommit
@@ -161,6 +230,7 @@ export default function App() {
     setState((prev) => ({ ...prev, items: nextItems, reports: nextReports }))
     setPendingCommit(null)
     setItemModal(null)
+    setDraftEdits({})
     showToast(toastMessage)
     pushStateRemote({ items: nextItems, reports: nextReports }).catch((err) => {
       console.error('Lỗi đồng bộ Firestore:', err)
@@ -307,6 +377,9 @@ export default function App() {
           item={itemModal.item}
           swipeDir={itemModal.dir || null}
           items={sortedItems}
+          draftEdits={draftEdits}
+          onUpdateDraft={handleUpdateDraft}
+          onSaveAllDrafts={handleSaveAllDrafts}
           reports={reports}
           isUnlocked={true}
           onRequestUnlock={(afterUnlock) => afterUnlock()}
@@ -316,7 +389,7 @@ export default function App() {
             setItemModal({ mode: 'view', item: nextItem, dir })
           }
           onNotify={showToast}
-          onClose={() => setItemModal(null)}
+          onClose={handleCloseItemModal}
         />
       )}
 

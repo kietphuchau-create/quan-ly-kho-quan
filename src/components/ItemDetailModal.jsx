@@ -38,6 +38,9 @@ export default function ItemDetailModal({
   mode, // 'view' | 'create'
   item,
   items = [],
+  draftEdits = {},
+  onUpdateDraft,
+  onSaveAllDrafts,
   reports,
   isUnlocked,
   onRequestUnlock,
@@ -53,21 +56,61 @@ export default function ItemDetailModal({
   const [dragX, setDragX] = useState(0)
   const [isDragging, setIsDragging] = useState(false)
 
-  const [name, setName] = useState(item?.name || '')
-  const [unit, setUnit] = useState(item?.unit || 'bịch')
-  const [stock, setStock] = useState(item ? String(item.stock) : '0')
-  const [minStock, setMinStock] = useState(item ? String(item.minStock) : '3')
+  const currentDraft = !isCreate && item ? draftEdits[item.id] : null
+  const [createName, setCreateName] = useState('')
+  const [createUnit, setCreateUnit] = useState('bịch')
+  const [createStock, setCreateStock] = useState('0')
+  const [createMinStock, setCreateMinStock] = useState('3')
+
+  const name = isCreate ? createName : currentDraft?.name ?? item?.name ?? ''
+  const unit = isCreate ? createUnit : currentDraft?.unit ?? item?.unit ?? 'bịch'
+  const stock = isCreate ? createStock : currentDraft?.stock ?? String(item?.stock ?? 0)
+  const minStock = isCreate
+    ? createMinStock
+    : currentDraft?.minStock ?? String(item?.minStock ?? 3)
+
+  const setName = (val) => {
+    if (isCreate) setCreateName(val)
+    else onUpdateDraft?.(item.id, { name: val, unit, stock, minStock })
+  }
+  const setUnit = (val) => {
+    if (isCreate) setCreateUnit(val)
+    else onUpdateDraft?.(item.id, { name, unit: val, stock, minStock })
+  }
+  const setStock = (val) => {
+    if (isCreate) setCreateStock(val)
+    else onUpdateDraft?.(item.id, { name, unit, stock: val, minStock })
+  }
+  const setMinStock = (val) => {
+    if (isCreate) setCreateMinStock(val)
+    else onUpdateDraft?.(item.id, { name, unit, stock, minStock: val })
+  }
 
   const numericStock = Math.max(0, parseInt(stock, 10) || 0)
   const numericMin = Math.max(0, parseInt(minStock, 10) || 0)
   const status = !isCreate ? getStockStatus(numericStock, numericMin) : null
 
-  const hasChanges = isCreate
-    ? Boolean(name.trim())
-    : name.trim() !== item.name ||
-      (unit.trim() || 'bịch') !== item.unit ||
-      numericStock !== item.stock ||
-      numericMin !== item.minStock
+  const changedItemIds = isCreate
+    ? []
+    : items
+        .filter((entry) => {
+          const d = draftEdits[entry.id]
+          if (!d) return false
+          const dName = (d.name ?? entry.name).trim()
+          const dUnit = (d.unit ?? entry.unit).trim() || 'bịch'
+          const dStock = Math.max(0, parseInt(d.stock, 10) || 0)
+          const dMin = Math.max(0, parseInt(d.minStock, 10) || 0)
+          return (
+            dName !== entry.name ||
+            dUnit !== entry.unit ||
+            dStock !== entry.stock ||
+            dMin !== entry.minStock
+          )
+        })
+        .map((entry) => entry.id)
+
+  const changedCount = changedItemIds.length
+  const hasChanges = isCreate ? Boolean(name.trim()) : changedCount > 0
 
   const getItemHistory = (targetItem) => {
     if (!targetItem) return []
@@ -104,8 +147,24 @@ export default function ItemDetailModal({
   const currentIndex = !isCreate ? items.findIndex((i) => i.id === item?.id) : -1
   const canSwipe = !isCreate && items.length > 1 && currentIndex !== -1 && Boolean(onNavigateItem)
 
-  const nextItem = canSwipe ? items[(currentIndex + 1) % items.length] : null
-  const prevItem = canSwipe ? items[(currentIndex - 1 + items.length) % items.length] : null
+  const rawNextItem = canSwipe ? items[(currentIndex + 1) % items.length] : null
+  const rawPrevItem = canSwipe ? items[(currentIndex - 1 + items.length) % items.length] : null
+
+  const applyDraftPreview = (entry) => {
+    if (!entry) return null
+    const d = draftEdits[entry.id]
+    if (!d) return entry
+    return {
+      ...entry,
+      name: d.name ?? entry.name,
+      unit: d.unit ?? entry.unit,
+      stock: Math.max(0, parseInt(d.stock, 10) || 0),
+      minStock: Math.max(0, parseInt(d.minStock, 10) || 0),
+    }
+  }
+
+  const nextItem = applyDraftPreview(rawNextItem)
+  const prevItem = applyDraftPreview(rawPrevItem)
 
   // progress ∈ [-1, 1]: âm = kéo phải (về món trước), dương = kéo trái (tới món sau)
   const progress = canSwipe ? Math.max(-1, Math.min(1, -dragX / SWIPE_FULL_PX)) : 0
@@ -122,22 +181,31 @@ export default function ItemDetailModal({
 
   const handleSubmit = (e) => {
     e.preventDefault()
-    const cleanName = name.trim()
-    if (!cleanName) return
 
-    const payload = {
-      name: cleanName,
-      shortName: item?.shortName || cleanName,
-      unit: unit.trim() || 'bịch',
-      stock: numericStock,
-      minStock: numericMin,
-    }
-
-    if (!isUnlocked) {
-      onRequestUnlock(() => onSaveItem(isCreate ? null : item.id, payload))
+    if (isCreate) {
+      const cleanName = name.trim()
+      if (!cleanName) return
+      const payload = {
+        name: cleanName,
+        shortName: cleanName,
+        unit: unit.trim() || 'bịch',
+        stock: numericStock,
+        minStock: numericMin,
+      }
+      if (!isUnlocked) {
+        onRequestUnlock(() => onSaveItem(null, payload))
+        return
+      }
+      onSaveItem(null, payload)
       return
     }
-    onSaveItem(isCreate ? null : item.id, payload)
+
+    if (changedCount === 0) return
+    if (!isUnlocked) {
+      onRequestUnlock(() => onSaveAllDrafts?.(changedItemIds))
+      return
+    }
+    onSaveAllDrafts?.(changedItemIds)
   }
 
   const handleDelete = () => {
@@ -582,7 +650,11 @@ export default function ItemDetailModal({
               ) : !isUnlocked && hasChanges ? (
                 <Lock className="h-3.5 w-3.5" />
               ) : null}
-              {isCreate ? 'Thêm món' : 'Lưu thay đổi'}
+              {isCreate
+                ? 'Thêm món'
+                : changedCount > 1
+                  ? `Lưu tất cả (${changedCount} món)`
+                  : 'Lưu thay đổi'}
             </button>
             {!isCreate && (
               <button
@@ -610,7 +682,9 @@ export default function ItemDetailModal({
                   className={`h-2 rounded-full transition-all ${
                     idx === currentIndex
                       ? 'w-5 bg-white shadow-xs'
-                      : 'w-2 bg-white/50 hover:bg-white/80'
+                      : changedItemIds.includes(entry.id)
+                        ? 'w-2 bg-amber-400 shadow-xs'
+                        : 'w-2 bg-white/50 hover:bg-white/80'
                   }`}
                 />
               ))}
